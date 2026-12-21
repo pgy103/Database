@@ -168,7 +168,8 @@
       row.className = 'row ' + (role === 'user' ? 'user' : 'bot');
       const bubble = document.createElement('div');
       bubble.className = 'bubble' + (error ? ' error' : '') + (typing ? ' typing' : '');
-      bubble.textContent = text;
+      if (role === 'user' || error || typing) bubble.textContent = text;
+      else bubble.innerHTML = renderMarkdown(text);
       if (sources.length) {
         const box = document.createElement('div');
         box.className = 'sources';
@@ -180,7 +181,7 @@
           const chip = document.createElement('span');
           chip.className = 'chip';
           chip.textContent = `${s.category} · ${s.title}`;
-          chip.title = `유사도 ${s.similarity}`;
+          chip.title = s.similarity == null ? '카테고리 일치' : `유사도 ${s.similarity}`;
           box.appendChild(chip);
         }
         bubble.appendChild(box);
@@ -191,11 +192,20 @@
       return row;
     }
 
-    // 1위와 점수 차이가 작은 규정만 근거로 표시 (관련 없는 규정이 섞여 보이지 않게)
+    // 답변의 간단한 마크다운(**굵게**)만 표시. HTML은 먼저 이스케이프해서 스크립트 삽입을 막음
+    function renderMarkdown(text) {
+      const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      return esc.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    }
+
+    // 근거 표시: 질문에 언급된 카테고리의 규정은 모두, 검색 결과는 1위와 점수 차이가 작은 것만
     function pickSources(answer, sources) {
       if (!sources?.length || answer.includes(NOT_FOUND)) return [];
-      const top = sources[0].similarity;
-      return sources.filter((s) => top - s.similarity <= 0.05);
+      const byCategory = sources.filter((s) => s.via === 'category');
+      const searched = sources.filter((s) => s.via !== 'category');
+      const top = Math.max(...sources.map((s) => s.similarity ?? 0));
+      return [...byCategory, ...searched.filter((s) => top - s.similarity <= 0.05)];
     }
 
     async function ask(question) {

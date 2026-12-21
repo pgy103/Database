@@ -103,18 +103,49 @@ Deno.serve(async (req) => {
       match_count: 4,
     });
     if (error) throw new Error(error.message);
-    const sources = (matches ?? []).filter((m: { similarity: number }) => m.similarity >= MIN_SIMILARITY);
+
+    type Source = { id: number; category: string; title: string; content: string; similarity: number | null; via: "category" | "search" };
+    const sources: Source[] = [];
+
+    // 2-1) 질문에 카테고리 이름(예: "보안", "인사규정")이 있으면 그 카테고리 규정을 모두 포함
+    const { data: cats } = await supabase.from("category").select("id, title");
+    const q = question.replace(/\s+/g, "");
+    const mentioned = (cats ?? []).filter((c: { title: string }) => q.includes(c.title.replace(/규정$/, "")));
+    if (mentioned.length) {
+      const { data: rows } = await supabase
+        .from("data")
+        .select("id, title, content, category_id")
+        .in("category_id", mentioned.map((c: { id: number }) => c.id))
+        .order("id");
+      for (const r of rows ?? []) {
+        const cat = mentioned.find((c: { id: number }) => c.id === r.category_id);
+        const sim = (matches ?? []).find((m: { id: number }) => m.id === r.id)?.similarity ?? null;
+        sources.push({ id: r.id, category: cat.title, title: r.title, content: r.content, similarity: sim, via: "category" });
+      }
+    }
+
+    // 2-2) 유사도 검색 결과 추가 (중복 제외)
+    for (const m of matches ?? []) {
+      if (m.similarity < MIN_SIMILARITY || sources.some((s) => s.id === m.id)) continue;
+      sources.push({ ...m, via: "search" });
+    }
 
     const context = sources.length
-      ? sources.map((s: { category: string; title: string; content: string }, i: number) =>
-          `[${i + 1}] ${s.category} > ${s.title}\n${s.content}`).join("\n\n")
+      ? sources.map((s, i) => `[${i + 1}] ${s.category} > ${s.title}\n${s.content}`).join("\n\n")
       : "(관련 규정을 찾지 못함)";
 
     // 3) 답변 생성
+    const categoryList = (cats ?? []).map((c: { title: string }) => c.title).join(", ");
     const system = [
-      "당신은 회사 규정 안내 챗봇입니다. 반드시 아래 <규정>에 있는 내용만 근거로 한국어로 답하세요.",
-      "규정에 없는 내용은 추측하지 말고 '등록된 규정에서 찾을 수 없습니다. 담당 부서에 문의해 주세요.'라고 답하세요.",
-      "답변은 간결하게 핵심부터 말하고, 근거가 된 규정명과 조항을 (예: 연차휴가 규정 제3조) 형식으로 밝히세요.",
+      "당신은 회사 규정 안내 챗봇입니다. 아래 <규정>에 제공된 내용을 근거로 한국어로 답하세요.",
+      `회사 규정은 카테고리(${categoryList})별로 여러 개의 규정으로 구성되어 있습니다.`,
+      "",
+      "답변 원칙:",
+      "- 특정 카테고리 전체(예: '보안 규정에 대해 설명해줘')나 여러 규정의 요약을 요청하면, <규정>에 있는 해당 규정들을 규정별로 핵심만 정리해서 답하세요.",
+      "- 질문과 표현이 정확히 같지 않아도 <규정>의 내용으로 답할 수 있으면 답하세요.",
+      "- <규정>에 질문과 관련된 내용이 전혀 없을 때만 '등록된 규정에서 찾을 수 없습니다. 담당 부서에 문의해 주세요.'라고 답하세요.",
+      "- <규정>에 없는 사실을 지어내지 마세요.",
+      "- 핵심부터 간결하게 말하고, 근거 규정명과 조항을 (예: 연차휴가 규정 제3조) 형식으로 밝히세요.",
       "",
       "<규정>",
       context,
@@ -140,8 +171,9 @@ Deno.serve(async (req) => {
     return json({
       answer,
       model,
-      sources: sources.map((s: { id: number; category: string; title: string; similarity: number }) => ({
-        id: s.id, category: s.category, title: s.title, similarity: Math.round(s.similarity * 1000) / 1000,
+      sources: sources.map((s) => ({
+        id: s.id, category: s.category, title: s.title, via: s.via,
+        similarity: s.similarity == null ? null : Math.round(s.similarity * 1000) / 1000,
       })),
     });
   } catch (e) {
