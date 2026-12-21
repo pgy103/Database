@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>규정 관리</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #fff; --text: #1f2328; --muted: #656d76;
+      --line: #d8dee4; --primary: #1f6feb; --primary-hover: #1858c4;
+      --danger: #cf222e; --ok: #1a7f37; --active: #eaf2ff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+           background: var(--bg); color: var(--text); }
+    .hidden { display: none !important; }
+    button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line);
+             background: var(--card); padding: 8px 14px; }
+    button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    button.primary:hover { background: var(--primary-hover); }
+    button:disabled { opacity: .6; cursor: default; }
+    input, textarea { font: inherit; width: 100%; padding: 9px 11px; border: 1px solid var(--line);
+                      border-radius: 6px; background: #fff; color: var(--text); }
+    input:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+
+    /* 로그인 */
+    #login-view { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .login-card { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line);
+                  border-radius: 10px; padding: 28px; }
+    .login-card h1 { margin: 0 0 4px; font-size: 22px; }
+    .login-card p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+    .login-card button { width: 100%; margin-top: 20px; padding: 10px; }
+    .hint { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+    /* 메인 */
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+             padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+    header h1 { margin: 0; font-size: 18px; }
+    .who { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+    main { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 20px 24px;
+           max-width: 1200px; margin: 0 auto; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+    .panel-title { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px;
+                   color: var(--muted); display: flex; justify-content: space-between; }
+    #rule-list { list-style: none; margin: 0; padding: 6px; }
+    #rule-list li { padding: 10px 12px; border-radius: 6px; cursor: pointer; }
+    #rule-list li:hover { background: var(--bg); }
+    #rule-list li.active { background: var(--active); }
+    #rule-list .t { font-weight: 600; font-size: 15px; }
+    #rule-list .c { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .empty { padding: 24px 16px; color: var(--muted); font-size: 14px; text-align: center; }
+
+    #editor { padding: 20px 24px 24px; }
+    .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px;
+             background: var(--active); color: var(--primary); }
+    #content { min-height: 420px; resize: vertical; line-height: 1.7; }
+    .actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+    .msg { font-size: 13px; }
+    .msg.error { color: var(--danger); }
+    .msg.ok { color: var(--ok); }
+    .meta { font-size: 12px; color: var(--muted); margin-left: auto; }
+  </style>
+</head>
+<body>
+
+  <!-- 로그인 화면 -->
+  <section id="login-view" class="hidden">
+    <form class="login-card" id="login-form">
+      <h1>규정 관리</h1>
+      <p>담당자 계정으로 로그인하세요.</p>
+      <label for="email">이메일</label>
+      <input id="email" type="email" autocomplete="username" required />
+      <label for="password">비밀번호</label>
+      <input id="password" type="password" autocomplete="current-password" required />
+      <button class="primary" type="submit" id="login-btn">로그인</button>
+      <div class="msg error" id="login-msg" role="alert"></div>
+      <div class="hint">
+        테스트 계정 (비밀번호 <code>Test1234!</code>)<br />
+        security@example.com · hr@example.com · admin@example.com
+      </div>
+    </form>
+  </section>
+
+  <!-- 메인 화면 -->
+  <section id="app-view" class="hidden">
+    <header>
+      <h1>내 담당 규정</h1>
+      <div class="who">
+        <span id="user-label"></span>
+        <button id="logout-btn" type="button">로그아웃</button>
+      </div>
+    </header>
+    <main>
+      <div class="panel">
+        <div class="panel-title"><span>규정 목록</span><span id="count"></span></div>
+        <ul id="rule-list"></ul>
+      </div>
+      <div class="panel">
+        <div id="editor-empty" class="empty">왼쪽에서 규정을 선택하세요.</div>
+        <form id="editor" class="hidden">
+          <span class="badge" id="category"></span>
+          <label for="title">제목</label>
+          <input id="title" required />
+          <label for="content">내용</label>
+          <textarea id="content" required></textarea>
+          <div class="actions">
+            <button class="primary" type="submit" id="save-btn">저장</button>
+            <button type="button" id="reset-btn">되돌리기</button>
+            <span class="msg" id="save-msg" role="status"></span>
+            <span class="meta" id="meta"></span>
+          </div>
+        </form>
+      </div>
+    </main>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const SUPABASE_URL = 'https://fgrekjjajfhfkuziajdi.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_yVqxvy8uSixI3slDHau5rQ_dmW40zFX'; // 공개용 키 (RLS로 보호됨)
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    let rules = [];
+    let selectedId = null;
+
+    // ---------- 인증 ----------
+    $('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('login-msg').textContent = '';
+      $('login-btn').disabled = true;
+      const { error } = await sb.auth.signInWithPassword({
+        email: $('email').value.trim(),
+        password: $('password').value,
+      });
+      $('login-btn').disabled = false;
+      if (error) $('login-msg').textContent = '로그인 실패: ' + error.message;
+    });
+
+    $('logout-btn').addEventListener('click', () => sb.auth.signOut());
+
+    sb.auth.onAuthStateChange((_event, session) => {
+      // 콜백 안에서 바로 await 하지 않도록 다음 틱으로 넘김
+      setTimeout(() => render(session), 0);
+    });
+
+    async function render(session) {
+      if (!session) {
+        rules = []; selectedId = null;
+        $('app-view').classList.add('hidden');
+        $('login-view').classList.remove('hidden');
+        $('password').value = '';
+        return;
+      }
+      $('login-view').classList.add('hidden');
+      $('app-view').classList.remove('hidden');
+      const name = session.user.user_metadata?.name;
+      $('user-label').textContent = name ? `${name} (${session.user.email})` : session.user.email;
+      await loadRules();
+    }
+
+    // ---------- 데이터 ----------
+    async function loadRules() {
+      // RLS 정책 덕분에 로그인한 사용자 본인의 규정만 반환됨
+      const { data, error } = await sb
+        .from('data')
+        .select('id, title, content, created_at, category:category_id ( title )')
+        .order('id');
+      if (error) {
+        $('rule-list').innerHTML = '';
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = '불러오기 실패: ' + error.message;
+        $('rule-list').appendChild(li);
+        return;
+      }
+      rules = data;
+      renderList();
+      if (rules.length && !rules.some(r => r.id === selectedId)) selectRule(rules[0].id);
+      else if (selectedId) selectRule(selectedId);
+      else showEditor(false);
+    }
+
+    function renderList() {
+      const ul = $('rule-list');
+      ul.innerHTML = '';
+      $('count').textContent = `${rules.length}건`;
+      if (!rules.length) {
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = '배정된 규정이 없습니다.';
+        ul.appendChild(li);
+        return;
+      }
+      for (const r of rules) {
+        const li = document.createElement('li');
+        li.dataset.id = r.id;
+        if (r.id === selectedId) li.classList.add('active');
+        const t = document.createElement('div'); t.className = 't'; t.textContent = r.title;
+        const c = document.createElement('div'); c.className = 'c'; c.textContent = r.category?.title ?? '';
+        li.append(t, c);
+        li.addEventListener('click', () => selectRule(r.id));
+        ul.appendChild(li);
+      }
+    }
+
+    function showEditor(show) {
+      $('editor').classList.toggle('hidden', !show);
+      $('editor-empty').classList.toggle('hidden', show);
+    }
+
+    function selectRule(id) {
+      const r = rules.find(x => x.id === id);
+      if (!r) return;
+      selectedId = id;
+      document.querySelectorAll('#rule-list li').forEach(li =>
+        li.classList.toggle('active', Number(li.dataset.id) === id));
+      $('category').textContent = r.category?.title ?? '';
+      $('title').value = r.title;
+      $('content').value = r.content;
+      $('meta').textContent = '작성일 ' + new Date(r.created_at).toLocaleDateString('ko-KR');
+      setMsg('');
+      showEditor(true);
+    }
+
+    function setMsg(text, type = '') {
+      $('save-msg').textContent = text;
+      $('save-msg').className = 'msg ' + type;
+    }
+
+    $('reset-btn').addEventListener('click', () => selectedId && selectRule(selectedId));
+
+    $('editor').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedId) return;
+      $('save-btn').disabled = true;
+      setMsg('저장 중…');
+      const { data, error } = await sb
+        .from('data')
+        .update({ title: $('title').value.trim(), content: $('content').value })
+        .eq('id', selectedId)
+        .select('id, title, content, created_at, category:category_id ( title )');
+      $('save-btn').disabled = false;
+      if (error) return setMsg('저장 실패: ' + error.message, 'error');
+      if (!data.length) return setMsg('저장 권한이 없습니다.', 'error'); // RLS에 막힌 경우
+      const i = rules.findIndex(r => r.id === selectedId);
+      rules[i] = data[0];
+      renderList();
+      setMsg('저장되었습니다.', 'ok');
+    });
+  </script>
+</body>
+</html>
